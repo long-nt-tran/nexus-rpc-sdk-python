@@ -19,6 +19,7 @@ _NEXUS_SERVICE_DEFINITION_ATTR_NAME = "__nexus_service_definition__"
 _NEXUS_OPERATION_ATTR_NAME = "__nexus_operation__"
 _NEXUS_OPERATION_FACTORY_ATTR_NAME = "__nexus_operation_factory__"
 _NEXUS_DYNAMIC_OPERATION_FACTORY_ATTR_NAME = "__nexus_dynamic_operation_factory__"
+_NEXUS_DYNAMIC_SERVICE_ATTR_NAME = "__nexus_dynamic_service__"
 
 
 def get_service_definition(
@@ -110,6 +111,17 @@ def set_dynamic_operation_factory(
 ) -> None:
     """Mark an operation handler factory as the dynamic fallback."""
     setattr(operation_factory, _NEXUS_DYNAMIC_OPERATION_FACTORY_ATTR_NAME, True)
+
+
+def is_dynamic_service_handler(cls: type[Any]) -> bool:
+    """Return whether the service handler class is the dynamic service."""
+    # Do not use getattr, for the same reason as get_service_definition.
+    return bool(cls.__dict__.get(_NEXUS_DYNAMIC_SERVICE_ATTR_NAME, False))
+
+
+def set_dynamic_service_handler(cls: type[Any]) -> None:
+    """Mark a service handler class as the dynamic service."""
+    setattr(cls, _NEXUS_DYNAMIC_SERVICE_ATTR_NAME, True)
 
 
 # Copied from https://github.com/modelcontextprotocol/python-sdk

@@ -116,6 +116,33 @@ handler = nexusrpc.handler.Handler([MyDynamicServiceHandler()])
 
 Middleware applies to dynamic handlers as it does to named Operations and receives the undecoded `nexusrpc.LazyValue` on start.
 
+### Implementing and registering a dynamic Service handler
+
+A dynamic Service handler handles requests whose service name has no registered service handler. Decorate the class with `@nexusrpc.handler.service_handler(dynamic=True)`. It cannot specify `name` or `service`. Define named Operations and an optional dynamic Operation handler on it, as on any other service handler. Handlers get the requested service name through `ctx.service`.
+
+```python
+@nexusrpc.handler.service_handler(dynamic=True)
+class MyDynamicService:
+    @nexusrpc.handler.sync_operation
+    async def describe(self, ctx: nexusrpc.handler.StartOperationContext, input: None) -> str:
+        return ctx.service
+
+    @nexusrpc.handler.operation_handler(dynamic=True)
+    def forward(self) -> nexusrpc.handler.OperationHandler[nexusrpc.LazyValue, Any]:
+        return MyDynamicOperation()
+
+
+handler = nexusrpc.handler.Handler([MyServiceHandler(), MyDynamicService()])
+```
+
+Routing rules:
+
+* A named service takes precedence. Only unknown service names reach the dynamic service.
+* An unknown operation in a named service uses that service's dynamic Operation handler, or returns `NOT_FOUND`. It does not reach the dynamic service.
+* In the dynamic service, named Operations take precedence over its dynamic Operation handler. With neither, the request returns `NOT_FOUND`.
+
+A `Handler` accepts at most one dynamic service handler. A `Handler` with only a dynamic service handler is valid. Middleware applies to the dynamic service as it does to named services.
+
 ---
 
 _Versions 1.0.1 and earlier of the `nexus-rpc` package on PyPI belong to an unrelated
