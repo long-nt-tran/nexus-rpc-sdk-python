@@ -190,8 +190,8 @@ class BaseServiceCollectionHandler(AbstractHandler, ABC):
             executor: A concurrent.futures.Executor in which to run non-`async def` operation handlers.
         """
         self.executor = _Executor(executor) if executor else None
-        self.dynamic_service_handler: Optional[ServiceHandler] = None
-        """The handler for service names with no named handler, if configured."""
+        # The handler for service names with no named handler, if configured.
+        self._dynamic_service_handler: Optional[ServiceHandler] = None
         self.service_handlers = self._register_service_handlers(user_service_handlers)
 
     def _register_service_handlers(
@@ -209,11 +209,13 @@ class BaseServiceCollectionHandler(AbstractHandler, ABC):
                 # It must be a user service handler instance (i.e. an instance of a class
                 # decorated with @nexusrpc.handler.service_handler).
                 if is_dynamic_service_handler(type(sh)):
-                    if self.dynamic_service_handler is not None:
+                    if self._dynamic_service_handler is not None:
                         raise RuntimeError(
                             "A dynamic service handler has already been registered."
                         )
-                    self.dynamic_service_handler = ServiceHandler.from_user_instance(sh)
+                    self._dynamic_service_handler = ServiceHandler.from_user_instance(
+                        sh
+                    )
                     continue
                 sh = ServiceHandler.from_user_instance(sh)
             if sh.service.name in service_handlers:
@@ -229,7 +231,7 @@ class BaseServiceCollectionHandler(AbstractHandler, ABC):
         A named service takes precedence over the dynamic service. An unknown operation in
         a named service does not reach the dynamic service.
         """
-        service = self.service_handlers.get(service_name, self.dynamic_service_handler)
+        service = self.service_handlers.get(service_name, self._dynamic_service_handler)
         if service is None:
             raise HandlerError(
                 f"No handler for service '{service_name}'.",
@@ -327,6 +329,17 @@ class Handler(BaseServiceCollectionHandler):
         """
         Get the specified handler for the specified operation from the given service_handler and apply all middleware.
         """
+        if (
+            service_handler is self._dynamic_service_handler
+            and operation not in service_handler.service.operation_definitions
+            and service_handler.dynamic_handler is None
+        ):
+            # The dynamic service's definition takes its name from the handler class. Name
+            # the requested service instead, so the error does not expose the class.
+            raise HandlerError(
+                f"No handler for operation '{operation}' in service '{ctx.service}'.",
+                type=HandlerErrorType.NOT_FOUND,
+            )
         op_handler: MiddlewareSafeOperationHandler = _EnsuredAwaitableOperationHandler(
             self.executor, service_handler.get_operation_handler(operation)
         )
@@ -338,8 +351,8 @@ class Handler(BaseServiceCollectionHandler):
 
     def _validate_all_operation_handlers_are_async(self) -> None:
         service_handlers = list(self.service_handlers.values())
-        if self.dynamic_service_handler is not None:
-            service_handlers.append(self.dynamic_service_handler)
+        if self._dynamic_service_handler is not None:
+            service_handlers.append(self._dynamic_service_handler)
         for service_handler in service_handlers:
             handlers = list(service_handler.operation_handlers.values())
             if service_handler.dynamic_handler is not None:

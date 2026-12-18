@@ -203,7 +203,24 @@ class DynamicOnly:
 def test_dynamic_service_is_not_a_named_service():
     handler = Handler([DynamicOnly()])
     assert handler.service_handlers == {}
-    assert handler.dynamic_service_handler is not None
+
+
+# A NOT_FOUND from the dynamic service names the requested service, not the handler class.
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["start", "cancel"])
+async def test_dynamic_service_not_found_names_requested_service(method: str):
+    handler = Handler([DynamicOnly()])
+    with pytest.raises(nexusrpc.HandlerError) as err:
+        if method == "start":
+            _ = await handler.start_operation(
+                start_context("orders", "create"),
+                nexusrpc.LazyValue(RecordingSerializer(None), {}),
+            )
+        else:
+            await handler.cancel_operation(cancel_context("orders", "create"), "token")
+    assert err.value.type == nexusrpc.HandlerErrorType.NOT_FOUND
+    assert "orders" in str(err.value)
+    assert "DynamicOnly" not in str(err.value)
 
 
 def test_second_dynamic_service_is_rejected():
