@@ -109,7 +109,11 @@ from typing_extensions import Self, TypeGuard
 from nexusrpc._common import HandlerError, HandlerErrorType
 from nexusrpc._serializer import LazyValueT
 from nexusrpc._service import ServiceDefinition
-from nexusrpc._util import get_service_definition, is_async_callable
+from nexusrpc._util import (
+    get_dynamic_service_definition,
+    get_service_definition,
+    is_async_callable,
+)
 
 from ._common import (
     CancelOperationContext,
@@ -186,6 +190,8 @@ class BaseServiceCollectionHandler(AbstractHandler, ABC):
             executor: A concurrent.futures.Executor in which to run non-`async def` operation handlers.
         """
         self.executor = _Executor(executor) if executor else None
+        # The handler for service names with no named handler, if configured.
+        self._dynamic_service_handler: Optional[ServiceHandler] = None
         self.service_handlers = self._register_service_handlers(user_service_handlers)
 
     def _register_service_handlers(
@@ -203,6 +209,13 @@ class BaseServiceCollectionHandler(AbstractHandler, ABC):
                 # It must be a user service handler instance (i.e. an instance of a class
                 # decorated with @nexusrpc.handler.service_handler).
                 sh = ServiceHandler.from_user_instance(sh)
+            if sh.dynamic:
+                if self._dynamic_service_handler is not None:
+                    raise RuntimeError(
+                        "A dynamic service handler has already been registered."
+                    )
+                self._dynamic_service_handler = sh
+                continue
             if sh.service.name in service_handlers:
                 raise RuntimeError(
                     f"Service '{sh.service.name}' has already been registered."
@@ -211,8 +224,12 @@ class BaseServiceCollectionHandler(AbstractHandler, ABC):
         return service_handlers
 
     def _get_service_handler(self, service_name: str) -> ServiceHandler:
-        """Return a service handler, given the service name."""
-        service = self.service_handlers.get(service_name)
+        """Return a service handler, given the service name.
+
+        A named service takes precedence over the dynamic service. An unknown operation in
+        a named service does not reach the dynamic service.
+        """
+        service = self.service_handlers.get(service_name, self._dynamic_service_handler)
         if service is None:
             raise HandlerError(
                 f"No handler for service '{service_name}'.",
@@ -320,7 +337,10 @@ class Handler(BaseServiceCollectionHandler):
         return op_handler
 
     def _validate_all_operation_handlers_are_async(self) -> None:
-        for service_handler in self.service_handlers.values():
+        service_handlers = list(self.service_handlers.values())
+        if self._dynamic_service_handler is not None:
+            service_handlers.append(self._dynamic_service_handler)
+        for service_handler in service_handlers:
             handlers = list(service_handler.operation_handlers.values())
             if service_handler.dynamic_handler is not None:
                 handlers.append(service_handler.dynamic_handler)
@@ -362,12 +382,15 @@ class ServiceHandler:
     operation_handlers: dict[str, OperationHandler[Any, Any]]
     dynamic_handler: Optional[OperationHandler[LazyValueT, Any]] = None
     """The handler for operation names with no named handler, if configured."""
+    dynamic: bool = False
+    """Whether this handles service names with no named service handler."""
 
     @classmethod
     def from_user_instance(cls, user_instance: Any) -> Self:
         """Create a :py:class:`ServiceHandler` from a user service instance."""
 
-        service = get_service_definition(user_instance.__class__)
+        dynamic_service = get_dynamic_service_definition(user_instance.__class__)
+        service = dynamic_service or get_service_definition(user_instance.__class__)
         if not isinstance(service, ServiceDefinition):
             raise RuntimeError(
                 f"Service '{user_instance}' does not have a service definition. "
@@ -392,6 +415,7 @@ class ServiceHandler:
             service=service,
             operation_handlers=op_handlers,
             dynamic_handler=dynamic_handler,
+            dynamic=dynamic_service is not None,
         )
 
     def get_operation_handler(self, operation_name: str) -> OperationHandler[Any, Any]:
@@ -399,6 +423,12 @@ class ServiceHandler:
         if operation_name not in self.service.operation_definitions:
             if self.dynamic_handler is not None:
                 return self.dynamic_handler
+            if self.dynamic:
+                # The definition's name is the class name, which callers do not know.
+                raise HandlerError(
+                    f"No handler for operation '{operation_name}' in the dynamic service.",
+                    type=HandlerErrorType.NOT_FOUND,
+                )
             raise HandlerError(
                 f"Nexus service definition '{self.service.name}' has no operation "
                 f"'{operation_name}'. There are {len(self.service.operation_definitions)} operations "

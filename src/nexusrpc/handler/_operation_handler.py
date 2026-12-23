@@ -16,6 +16,7 @@ from nexusrpc._util import (
     is_async_callable,
     is_callable,
     is_dynamic_operation_factory,
+    is_dynamic_service_handler,
     set_operation,
     set_operation_factory,
 )
@@ -261,11 +262,11 @@ def bind_operation_handler_methods_to_service(
 ) -> None:
     """Give each operation handler method of a service handler class its own operation.
 
-    The operation of each method reports ``service_definition`` as its service. The
-    operation gets its name and types from the service definition. When
-    ``service_cls`` inherits a method from a parent class, this function replaces the
-    method on ``service_cls`` with a wrapper. Thus, the method of the parent class
-    keeps its own operation.
+    The operation of each method reports ``service_definition`` as its service, or None
+    for a dynamic service handler. The operation gets its name and types from the
+    service definition. When ``service_cls`` inherits a method from a parent class, this
+    function replaces the method on ``service_cls`` with a wrapper. Thus, the method of
+    the parent class keeps its own operation.
 
     Validate the methods against the service definition before you call this
     function.
@@ -282,7 +283,8 @@ def bind_operation_handler_methods_to_service(
             output_type=op_defn.output_type,
         )
         op.method_name = op_defn.method_name
-        op.service = service_definition
+        if not is_dynamic_service_handler(service_cls):
+            op.service = service_definition
 
         if op_defn.method_name not in service_cls.__dict__:
             method = _wrap_inherited_method(method)

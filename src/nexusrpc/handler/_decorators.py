@@ -14,6 +14,7 @@ from nexusrpc._util import (
     get_service_definition,
     is_async_callable,
     set_dynamic_operation_factory,
+    set_dynamic_service_definition,
     set_operation,
     set_operation_factory,
     set_service_definition,
@@ -50,11 +51,18 @@ def service_handler(
 ) -> Callable[[type[ServiceHandlerT]], type[ServiceHandlerT]]: ...
 
 
+@overload
+def service_handler(
+    *, dynamic: bool
+) -> Callable[[type[ServiceHandlerT]], type[ServiceHandlerT]]: ...
+
+
 def service_handler(
     cls: Optional[type[ServiceHandlerT]] = None,
     *,
     service: Optional[type[Any]] = None,
     name: Optional[str] = None,
+    dynamic: bool = False,
 ) -> Union[
     type[ServiceHandlerT], Callable[[type[ServiceHandlerT]], type[ServiceHandlerT]]
 ]:
@@ -72,6 +80,15 @@ def service_handler(
         name: Optional name to use for the service, if a service definition is not provided.
               `service` and `name` are mutually exclusive. If neither is provided, the
               class name will be used.
+        dynamic: Set to True to handle requests for service names that have no registered
+                 service handler. A dynamic service handler cannot specify `service` or
+                 `name`. It can define named operations and one dynamic operation, as any
+                 other service handler can. Register at most one per Handler. Callers
+                 pass the requested service name as a string, not this class.
+
+    .. warning::
+        Dynamic service handler (setting dynamic=True) is experimental and may change in
+        the future.
 
     Example:
         .. code-block:: python
@@ -86,6 +103,8 @@ def service_handler(
                 ) -> MyOutput:
                     return MyOutput(processed=input.data)
     """
+    if dynamic and (service or name is not None):
+        raise ValueError("A dynamic service handler cannot specify service or name.")
     if service and name:
         raise ValueError(
             "You cannot specify both service and name: "
@@ -112,7 +131,10 @@ def service_handler(
             _name, factories_by_method_name
         )
         validate_operation_handler_methods(cls, factories_by_method_name, service)
-        set_service_definition(cls, service)
+        if dynamic:
+            set_dynamic_service_definition(cls, service)
+        else:
+            set_service_definition(cls, service)
         bind_operation_handler_methods_to_service(cls, service)
         return cls
 

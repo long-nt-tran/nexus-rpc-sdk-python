@@ -19,6 +19,7 @@ _NEXUS_SERVICE_DEFINITION_ATTR_NAME = "__nexus_service_definition__"
 _NEXUS_OPERATION_ATTR_NAME = "__nexus_operation__"
 _NEXUS_OPERATION_FACTORY_ATTR_NAME = "__nexus_operation_factory__"
 _NEXUS_DYNAMIC_OPERATION_FACTORY_ATTR_NAME = "__nexus_dynamic_operation_factory__"
+_NEXUS_DYNAMIC_SERVICE_DEFINITION_ATTR_NAME = "__nexus_dynamic_service_definition__"
 
 
 def get_service_definition(
@@ -110,6 +111,38 @@ def set_dynamic_operation_factory(
 ) -> None:
     """Mark an operation handler factory as the dynamic fallback."""
     setattr(operation_factory, _NEXUS_DYNAMIC_OPERATION_FACTORY_ATTR_NAME, True)
+
+
+def get_dynamic_service_definition(
+    cls: type[Any],
+) -> Optional[nexusrpc.ServiceDefinition]:
+    """Return the definition of a dynamic service handler class, or None.
+
+    This is separate from :py:func:`get_service_definition`, because a dynamic service
+    has no name that a caller can use.
+    """
+    # Do not use getattr, for the same reason as get_service_definition.
+    return cls.__dict__.get(_NEXUS_DYNAMIC_SERVICE_DEFINITION_ATTR_NAME)
+
+
+def is_dynamic_service_handler(obj: Any) -> bool:
+    """Return whether ``obj`` is a dynamic service handler class.
+
+    This is a class decorated with
+    ``@nexusrpc.handler.service_handler(dynamic=True)``. It has no service name, and
+    :py:func:`get_service_definition` returns None for it.
+
+    .. warning::
+        This API is experimental and may change in the future.
+    """
+    return isinstance(obj, type) and get_dynamic_service_definition(obj) is not None
+
+
+def set_dynamic_service_definition(
+    cls: type[Any], service_definition: nexusrpc.ServiceDefinition
+) -> None:
+    """Mark a service handler class as the dynamic service and set its definition."""
+    setattr(cls, _NEXUS_DYNAMIC_SERVICE_DEFINITION_ATTR_NAME, service_definition)
 
 
 # Copied from https://github.com/modelcontextprotocol/python-sdk

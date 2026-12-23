@@ -31,6 +31,7 @@ from ._service import Operation, OperationDefinition, ServiceDefinition, service
 from ._util import (
     get_operation,
     get_service_definition,
+    is_dynamic_service_handler,
     set_operation,
 )
 
@@ -43,6 +44,7 @@ __all__ = [
     "HandlerError",
     "HandlerErrorType",
     "InputT",
+    "is_dynamic_service_handler",
     "LazyValue",
     "LazyValueT",
     "Link",

@@ -58,7 +58,7 @@ class Operation(Generic[InputT, OutputT]):
     set this value. Each decorated class has its own operations. Thus, when a child
     service inherits an operation from a parent service, the operation reports the
     child service. The value is None when the operation is not part of a decorated
-    class.
+    class, or is part of a dynamic service handler, which has no service name.
     """
 
 
